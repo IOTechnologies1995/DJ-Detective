@@ -1,0 +1,6 @@
+{
+  "name": "DJ Detective",
+  "description": "Search the internet for any song by its lyrics and discover every streaming service where it is hosted.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

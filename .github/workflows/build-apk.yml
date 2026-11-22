@@ -52,6 +52,31 @@ jobs:
             -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
 
+      - name: Install and validate Firebase configuration
+        env:
+          FIREBASE_GOOGLE_SERVICES_JSON: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -z "$FIREBASE_GOOGLE_SERVICES_JSON" ]; then
+            echo "::error::Missing FIREBASE_GOOGLE_SERVICES_JSON repository secret."
+            exit 1
+          fi
+          mkdir -p app
+          printf '%s' "$FIREBASE_GOOGLE_SERVICES_JSON" > app/google-services.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          config = json.loads(Path("app/google-services.json").read_text())
+          expected = "com.aistudio.djdetective.k9mpxq"
+          clients = config.get("client", [])
+          packages = [
+              c.get("client_info", {}).get("android_client_info", {}).get("package_name")
+              for c in clients
+          ]
+          if expected not in packages:
+              raise SystemExit(f"Firebase config has no Android client for {expected}. Check Firebase app registration.")
+          print("Firebase Android package registration validated.")
+          PY
+
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
 

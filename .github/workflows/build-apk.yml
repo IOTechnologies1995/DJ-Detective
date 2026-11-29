@@ -40,17 +40,17 @@ jobs:
           sdkmanager --install "platforms;android-36.1" "build-tools;36.0.0" \
             || sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Generate CI debug keystore
+      - name: Prepare persistent debug signing
+        env:
+          APK_KEYSTORE_BASE64: ${{ secrets.APK_KEYSTORE_BASE64 }}
         run: |
-          keytool -genkeypair -v \
-            -keystore debug.keystore \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
+          [ -f .env ] || cp .env.example .env || touch .env
+          if [ -z "$APK_KEYSTORE_BASE64" ]; then
+            echo "::error::Missing APK_KEYSTORE_BASE64 repository secret."
+            exit 1
+          fi
+          printf '%s' "$APK_KEYSTORE_BASE64" | base64 --decode > debug.keystore
+          keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey >/dev/null
 
       - name: Install and validate Firebase configuration
         env:
@@ -92,4 +92,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "alpha-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" app/build/outputs/apk/debug/*.apk --target "$GITHUB_SHA" --title "${GITHUB_REPOSITORY##*/} Alpha ${GITHUB_RUN_NUMBER}" --prerelease --notes "Experimental debug APK. Signing may differ between builds."
+          gh release create "alpha-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" app/build/outputs/apk/debug/*.apk --target "$GITHUB_SHA" --title "${GITHUB_REPOSITORY##*/} Alpha ${GITHUB_RUN_NUMBER}" --prerelease --notes "Experimental debug APK with configured persistent signing."

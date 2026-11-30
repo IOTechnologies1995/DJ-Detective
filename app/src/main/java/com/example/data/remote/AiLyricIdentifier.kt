@@ -126,7 +126,7 @@ class AiLyricIdentifier {
         )
     }
 
-    private val audioModel by lazy {
+    private val advancedAudioModel by lazy {
         Firebase.ai.generativeModel(
             modelName = "gemini-3.8-flash",
             generationConfig = generationConfig {
@@ -235,31 +235,39 @@ class AiLyricIdentifier {
             Identify up to 3 real, published songs that match what you hear. In matchedLyricLine, include the lyric snippet you heard or the key chorus line of the identified song.$exclusionSection
         """.trimIndent()
 
-        return try {
-            val startMs = System.currentTimeMillis()
-            val response = withTimeout(60_000L) {
-                audioModel.generateContent(
-                    content {
-                        inlineData(audioBytes, mimeType)
-                        text(prompt)
-                    }
-                )
+        val candidates = listOf(
+            "gemini-3.5-flash-lite" to { model },
+            "gemini-3.8-flash" to { advancedAudioModel }
+        )
+        var lastError: Exception? = null
+        for ((modelName, provider) in candidates) {
+            try {
+                val response = withTimeout(35_000L) {
+                    provider().generateContent(
+                        content {
+                            inlineData(audioBytes, mimeType)
+                            text(prompt)
+                        }
+                    )
+                }
+                val jsonText = response.text?.takeIf { it.isNotBlank() }
+                    ?: throw IllegalStateException("Audio analysis returned an empty response.")
+                return parseCandidates(jsonText)
+            } catch (e: TimeoutCancellationException) {
+                lastError = IllegalStateException("Audio analysis timed out. Please try again.", e)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastError = e
+                val msg = e.message.orEmpty().lowercase()
+                if (listOf("high demand", "overloaded", "unavailable", "503", "429",
+                        "quota", "resource exhausted", "resource_exhausted", "too many requests",
+                        "not supported", "unsupported", "not found", "404", "invalid argument",
+                        "400", "empty response").none { msg.contains(it) }) throw e
             }
-            Log.d(TAG, "AI audio identification completed in ${System.currentTimeMillis() - startMs} ms")
-            val jsonText = response.text
-            if (jsonText.isNullOrBlank()) {
-                throw IllegalStateException("Audio analysis returned an empty response.")
-            }
-            parseCandidates(jsonText)
-        } catch (e: TimeoutCancellationException) {
-            Log.e(TAG, "AI audio identification timed out", e)
-            throw IllegalStateException("Audio analysis timed out after 60 seconds. Please try again.", e)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "AI audio identification failed", e)
-            throw e
+            Log.w(TAG, "Audio model $modelName failed; considering fallback.")
         }
+        throw lastError ?: IllegalStateException("Audio identification unavailable.")
     }
 
     suspend fun recommendSongsForTrack(confirmedSong: SongMatch): List<AiRecommendationCandidate> {
